@@ -16,18 +16,18 @@ function Show-Error {
         [string]$Hint = ""
     )
 
-    $fullText = if ($Hint) { "$Message`n`nПодсказка: $Hint" } else { $Message }
-    Write-Host "`n[ОШИБКА] $fullText" -ForegroundColor Red
+    $fullText = if ($Hint) { "$Message`n`nHint: $Hint" } else { $Message }
+    Write-Host "`n[ERROR] $fullText" -ForegroundColor Red
 
-    # Показываем окно ошибки, если среда поддерживает WPF (не падаем в headless/консольном окружении)
+    # Show an error dialog if the environment supports WPF (don't crash in headless/console environments)
     try {
         if ([System.Threading.Thread]::CurrentThread.ApartmentState -eq 'STA') {
             Add-Type -AssemblyName PresentationFramework -ErrorAction Stop
-            [System.Windows.MessageBox]::Show($fullText, "Ошибка сборки", "OK", "Error") | Out-Null
+            [System.Windows.MessageBox]::Show($fullText, "Build Error", "OK", "Error") | Out-Null
         }
     }
     catch {
-        # Игнорируем ошибку GUI-диалога, текст уже выведен в консоль
+        # Ignore GUI dialog errors; the text has already been printed to the console
     }
 
     exit 1
@@ -38,65 +38,65 @@ function Test-CommandExists {
     return [bool](Get-Command $Name -ErrorAction SilentlyContinue)
 }
 
-# Переходим в корень репозитория относительно расположения скрипта
+# Change to the repository root relative to the script location
 $repoPath = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 if (-not (Test-Path -LiteralPath $repoPath)) {
-    Show-Error "Не удалось определить путь к каталогу репозитория."
+    Show-Error "Failed to determine the repository directory path."
 }
 
 Push-Location -LiteralPath $repoPath
 try {
     Write-Host "====================================================" -ForegroundColor Cyan
-    Write-Host " Обновление и сборка проекта (.NET 10 / $Configuration)" -ForegroundColor Cyan
+    Write-Host " Project Update and Build (.NET 10 / $Configuration)" -ForegroundColor Cyan
     Write-Host "====================================================" -ForegroundColor Cyan
 
-    # 1. Проверка окружения
-    Write-Host "`n[1/4] Проверка окружения..." -ForegroundColor Yellow
+    # 1. Environment check
+    Write-Host "`n[1/4] Checking environment..." -ForegroundColor Yellow
 
     if (-not (Test-CommandExists "git")) {
-        Show-Error "Git не найден в системе." "Установите Git или запустите start.bat."
+        Show-Error "Git was not found on the system." "Install Git or run start.bat."
     }
 
     if (-not (Test-CommandExists "dotnet")) {
-        Show-Error ".NET CLI (dotnet) не найден в системе." "Установите .NET 10 SDK и перезапустите терминал или ПК."
+        Show-Error ".NET CLI (dotnet) was not found on the system." "Install the .NET 10 SDK and restart your terminal or PC."
     }
 
     $installedSdks = & dotnet --list-sdks 2>$null
     if ($LASTEXITCODE -ne 0 -or -not ($installedSdks | Where-Object { $_ -match '^10\.0\.' })) {
-        $foundList = if ($installedSdks) { ($installedSdks -join "; ") } else { "SDK не найдены" }
-        Show-Error "Не найден установленный .NET 10 SDK (ветка 10.0.x)." "Установите .NET 10 SDK. Найдено: $foundList"
+        $foundList = if ($installedSdks) { ($installedSdks -join "; ") } else { "no SDKs found" }
+        Show-Error "No installed .NET 10 SDK found (10.0.x branch)." "Install the .NET 10 SDK. Found: $foundList"
     }
-    Write-Host "  OK: Git и .NET 10 SDK найдены." -ForegroundColor Green
+    Write-Host "  OK: Git and .NET 10 SDK found." -ForegroundColor Green
 
-    # 2. Обновление репозитория и сабмодулей
-    Write-Host "`n[2/4] Обновление репозитория и сабмодулей..." -ForegroundColor Yellow
+    # 2. Update repository and submodules
+    Write-Host "`n[2/4] Updating repository and submodules..." -ForegroundColor Yellow
     if ($SkipPull) {
-        Write-Host "  Пропущено (-SkipPull)." -ForegroundColor DarkGray
+        Write-Host "  Skipped (-SkipPull)." -ForegroundColor DarkGray
     }
     else {
-        # Предупреждаем о несохранённых изменениях, чтобы pull не сорвался неожиданно
+        # Warn about uncommitted changes so pull doesn't fail unexpectedly
         $dirtyStatus = & git status --porcelain 2>$null
         if ($LASTEXITCODE -eq 0 -and $dirtyStatus) {
-            Write-Host "  [Внимание] В рабочей директории есть локальные изменения. Если git pull не удастся, закоммитьте или сохраните их (git stash)." -ForegroundColor DarkYellow
+            Write-Host "  [Warning] There are local changes in the working directory. If git pull fails, commit or stash them (git stash)." -ForegroundColor DarkYellow
         }
 
         & git pull --ff-only
         if ($LASTEXITCODE -ne 0) {
-            Show-Error "Не удалось выполнить git pull." "Проверьте подключение к сети, права доступа или наличие конфликтующих локальных изменений."
+            Show-Error "Failed to run git pull." "Check your network connection, access rights, or conflicting local changes."
         }
 
         & git submodule update --init --recursive
         if ($LASTEXITCODE -ne 0) {
-            Show-Error "Не удалось обновить Git-сабмодули." "Проверьте доступ к репозиториям сабмодулей и выполните 'git submodule sync --recursive'."
+            Show-Error "Failed to update Git submodules." "Check access to the submodule repositories and run 'git submodule sync --recursive'."
         }
-        Write-Host "  OK: Репозиторий и сабмодули актуальны." -ForegroundColor Green
+        Write-Host "  OK: Repository and submodules are up to date." -ForegroundColor Green
     }
 
-    # 3. Генерация ресурсов через Python
-    Write-Host "`n[3/4] Генерация ресурсов..." -ForegroundColor Yellow
+    # 3. Generate resources via Python
+    Write-Host "`n[3/4] Generating resources..." -ForegroundColor Yellow
     $scriptFile = Join-Path $repoPath "RUN_THIS.py"
     if ($SkipResources) {
-        Write-Host "  Пропущено (-SkipResources)." -ForegroundColor DarkGray
+        Write-Host "  Skipped (-SkipResources)." -ForegroundColor DarkGray
     }
     elseif (Test-Path -LiteralPath $scriptFile) {
         $pythonRunner = $null
@@ -115,36 +115,36 @@ try {
             $pythonArgs = @($scriptFile)
         }
         else {
-            Show-Error "Python не найден в системе." "Установите Python 3 и убедитесь, что он добавлен в PATH (или доступен лаунчер py)."
+            Show-Error "Python was not found on the system." "Install Python 3 and make sure it is added to PATH (or the py launcher is available)."
         }
 
         & $pythonRunner @pythonArgs
         if ($LASTEXITCODE -ne 0) {
-            Show-Error "Скрипт генерации ресурсов RUN_THIS.py завершился с ошибкой (код $LASTEXITCODE)." "Проверьте логи Python выше и установленные зависимости."
+            Show-Error "The resource generation script RUN_THIS.py failed (exit code $LASTEXITCODE)." "Check the Python logs above and the installed dependencies."
         }
-        Write-Host "  OK: Ресурсы сгенерированы." -ForegroundColor Green
+        Write-Host "  OK: Resources generated." -ForegroundColor Green
     }
     else {
-        Write-Host "  [Внимание] RUN_THIS.py не найден, шаг пропущен." -ForegroundColor DarkYellow
+        Write-Host "  [Warning] RUN_THIS.py not found, step skipped." -ForegroundColor DarkYellow
     }
 
-    # 4. Сборка проекта на .NET 10
-    Write-Host "`n[4/4] Сборка проекта (.NET 10, конфигурация $Configuration)..." -ForegroundColor Yellow
+    # 4. Build the .NET 10 project
+    Write-Host "`n[4/4] Building the project (.NET 10, $Configuration configuration)..." -ForegroundColor Yellow
     & dotnet build --configuration $Configuration
     if ($LASTEXITCODE -ne 0) {
-        Show-Error "Ошибка компиляции dotnet build (код $LASTEXITCODE)." "Изучите сообщения об ошибках выше. Убедитесь, что все проекты игры мигрированы на net10.0."
+        Show-Error "dotnet build compilation error (exit code $LASTEXITCODE)." "Review the error messages above. Make sure all game projects are migrated to net10.0."
     }
 
     $stopwatch.Stop()
     $elapsed = "{0:mm\:ss}" -f $stopwatch.Elapsed
 
     Write-Host "`n====================================================" -ForegroundColor Green
-    Write-Host " УСПЕХ! Сборка завершена за $elapsed." -ForegroundColor Green
-    Write-Host " Клиент: bin\Content.Client\Content.Client.exe" -ForegroundColor Cyan
+    Write-Host " SUCCESS! Build completed in $elapsed." -ForegroundColor Green
+    Write-Host " Client: bin\Content.Client\Content.Client.exe" -ForegroundColor Cyan
     Write-Host "====================================================" -ForegroundColor Green
 }
 finally {
     Pop-Location
 }
 
-Read-Host "`nНажмите Enter, чтобы закрыть окно..."
+Read-Host "`nPress Enter to close this window..."
